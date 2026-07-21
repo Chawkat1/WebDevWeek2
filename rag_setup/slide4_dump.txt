@@ -1,0 +1,31 @@
+Internal Ship Program · RAG Track
+Local-First RAG — CIS Controls v8
+4
+Methods Per Phase — Retrieval &amp; Answering
+The retrieval story is the centerpiece: a real query miss during manual testing drove the switch from vector-only to hybrid search, then to per-query fusion weighting.
+2.4  STORE
+Weaviate SDK, native multi-vector
+Tried  
+langchain-weaviate
+Failed  
+Its WeaviateVectorStore assumes one embedding per document — no support for ColBERT’s ragged per-token vectors.
+Fixed  
+Used the raw weaviate-client SDK: Configure.MultiVectors.self_provided declares a named multi-vector on the collection. 644/644 objects stored.
+2.5  RETRIEVE
+Hybrid + query-adaptive alpha
+Tried  
+Vector-only, then fixed alpha=0.5
+Failed  
+Vector-only missed safeguard 6.4 (“MFA for Remote Network Access”) even at top-10 — ~half the corpus is terse table rows, weak for semantic match. Fixed 0.5 still ranked it 15/20.
+Fixed  
+BM25+ColBERT hybrid as default. A regex intent-classifier biases alpha to BM25 (0.2) for number/acronym lookups. Bug caught pre-ship: it also flagged short conceptual queries — narrowed to number/acronym only.
+2.7  GENERATE
+Qwen3 4B (Ollama), local
+Tried  
+Plain “answer from context” + binary found/not-found
+Failed  
+This corpus often retrieves topically-adjacent-but-different safeguards; a binary instruction pushes the model to overclaim or over-refuse.
+Fixed  
+Per-claim citation (each sentence → chunk id), graded abstention (enough / partial / none), temp 0.1, and a pre-gen guard that skips the LLM if no chunk scores above MIN_SCORE.
+→  
+All of this runs on local hardware by design — the next slide states that principle plainly, and the single narrow exception made only in evaluation.

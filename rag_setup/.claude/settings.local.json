@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 *)",
+      "mcp__ide__executeCode",
+      "Bash(cd *)",
+      "PowerShell(nvidia-smi *)",
+      "Bash(python *)",
+      "Bash(uv run --no-sync python -c ' *)",
+      "Bash(./.venv/Scripts/python.exe -c ' *)",
+      "Bash(wsl.exe *)"
+    ]
+  }
+}

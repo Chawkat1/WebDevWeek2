@@ -1,0 +1,71 @@
+## 2.1 Parse
+
+text
+
+`parse_document(file_path: str, backend: str = "vlm-engine") -> ParsedDoc`
+
+Takes the raw PDF path and a backend choice (MinerU: `"pipeline"`, `"vlm-engine"`, `"hybrid-engine"`, `"vlm-http-client"`, `"hybrid-http-client"` — `"vlm-engine"` uses the GPU). Job: run MinerU on the file and return a structured object containing the extracted Markdown/JSON, with typed blocks (`text`, `table`, `formula`, `image`, headings) and page numbers. No chunking happens here — this function only cleans and structures the raw document. MinerU was chosen over `langchain-unstructured` specifically for better header/bold detection, which hierarchical chunking (2.2) depends on.
+
+## 2.2 Chunk
+
+text
+
+`chunk_document(parsed_doc: ParsedDoc, chunk_size: int = 512, overlap: int = 50) -> list[Chunk]`
+
+Takes the structured output from `parse_document` plus target token size and overlap. Job: build the section hierarchy by walking `parsed_doc.blocks` directly (group by heading blocks / nest by heading level), not by re-parsing the Markdown string — MinerU already typed these blocks. Within each section, apply recursive splitting only for long running text. `chunk_size`/`overlap` should be bounded by the chosen embedding model's own max sequence length (see 2.3 — not `bge-small`'s 512 once ColBERT is in place) and measured with that model's own tokenizer, e.g. `SentenceTransformersTokenTextSplitter`, not `tiktoken` (mismatched vocab). Returns a list of `Chunk` objects, each carrying text + metadata (section title, page number, source doc id).
+
+## 2.3 Embed
+
+text
+
+`embed_chunks(chunks: list[Chunk], model_name: str = "<ColBERT model, TBD>") -> list[EmbeddedChunk]`
+
+Takes the chunk list and an embedding model name. Decision: ColBERT (late-interaction) replaces `bge-small-en-v1.5` as the retriever model — one vector *per token* instead of a single pooled vector. Job: run each chunk's text through the ColBERT model in **document mode** and attach the resulting per-token vectors (`EmbeddedChunk.vector: list[list[float]]`, not `list[float]`) to each chunk. Library/model TBD — evaluate current ColBERT-capable options (e.g. `pylate`) against Weaviate's native multi-vector support before locking in a name/version. Returns chunks paired with their multi-vector representation, ready for storage.
+
+## 2.4 Store
+
+text
+
+`store_chunks(embedded_chunks: list[EmbeddedChunk], collection_name: str) -> None`
+
+Takes embedded chunks and a target collection/index name. Job: create the Weaviate collection (if missing) with a **native multi-vector index** (`Configure.VectorIndex.MultiVector.multi_vector(...)`, MUVERA encoding) instead of `Vectorizer.none()` alone — confirm the running Weaviate server version supports this (README's pinned `1.27.0` image predates the feature; bump the tag). Upsert each chunk using a **deterministic ID** (`generate_uuid5(f"{source_doc_id}:{chunk_index}")`) so `sync_index` can update/delete by identity instead of blind-inserting duplicates. Handles batch writes, not single-record inserts, for throughput.
+
+## Sync (feedback loop into 2.4)
+
+text
+
+`sync_index(source_dir: str, collection_name: str) -> SyncReport`
+
+Takes the source document folder and the collection name. Job: detect new/changed/deleted documents via content hashing (LangChain Indexing API pattern) and only re-run parse→chunk→embed→store on what changed, instead of reprocessing everything. Relies on the deterministic chunk IDs from 2.4 to identify existing objects.
+
+## 2.5 Retrieve
+
+text
+
+`retrieve_candidates(query: str, top_k: int = 50) -> list[EmbeddedChunk]`
+
+Takes the user's question and a candidate count. Job: embed the query with the same ColBERT model used in `embed_chunks`, but in **query mode** (asymmetric — different from document mode), then run Weaviate's native multi-vector ANN search (MUVERA-encoded HNSW approximates MaxSim server-side), returning the top-k candidates.
+
+## 2.6 Rerank
+
+text
+
+`rerank_candidates(query: str, candidates: list[EmbeddedChunk], top_n: int = 5) -> list[EmbeddedChunk]`
+
+Takes the query and retrieved candidates. Job: run a cross-encoder (bge-reranker) over each (query, chunk) pair, re-score, and return only the top_n most relevant chunks for the LLM. **Treat this stage as an on/off toggle, not an assumed step** — ColBERT already does token-level MaxSim matching at retrieval time, so a second cross-encoder pass has less guaranteed marginal value than after a plain bi-encoder (the "10-25% boost" figures from generic RAG references assume a bi-encoder baseline). Decide whether to keep it by running `evaluate_pipeline` once with reranking on and once off over the same golden set, and keeping whichever wins.
+
+## 2.7 Generate
+
+text
+
+`generate_answer(query: str, context_chunks: list[EmbeddedChunk], model_name: str = "qwen3:4b") -> str`
+
+Takes the query and the (optionally reranked) context chunks. Job: assemble a prompt from the chunks + query, send it to the local LLM via Ollama, and return the generated answer string. Confirm `"qwen3:4b"` matches the exact tag shown by `ollama list`.
+
+## Evaluate
+
+text
+
+`evaluate_pipeline(test_cases: list[LLMTestCase], metrics: list[str]) -> EvalReport`
+
+Takes a set of golden test cases and which DeepEval metrics to run (Faithfulness, Answer Relevancy, Contextual Precision/Recall, etc.). Job: run the full pipeline against each test case's input, score the output against expected_output/retrieval_context, and return a pass/fail report per metric — this is what feeds the "feedback loop" arrow back into parsing/chunking tuning, and what decides the rerank on/off question in 2.6. Needs an LLM judge (`OllamaModel(model=...)`) — decide whether it's the same local Qwen3 4B model or a separate one.
