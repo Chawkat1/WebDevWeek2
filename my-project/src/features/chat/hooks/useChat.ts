@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { streamChatMessage, type ModelId } from "@/features/chat/api/chatApi";
+import { streamChatMessage, type ModelId, type Source } from "@/features/chat/api/chatApi";
 import { getChat } from "@/features/conversation-history/api/historyApi";
 
 export interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
+  sources?: Source[];
 }
 
 export type ChatStatus = "initializing" | "idle" | "thinking" | "streaming" | "error";
@@ -49,6 +50,10 @@ export function useChat(chatId: string) {
           setStatus("streaming");
           setMessages((prev) =>
             prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.data } : m)),
+          );
+        } else if (event.type === "sources") {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, sources: event.data } : m)),
           );
         } else if (event.type === "error") {
           throw new Error(event.data || "Something went wrong while generating a response.");

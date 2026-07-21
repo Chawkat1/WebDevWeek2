@@ -29,10 +29,10 @@ async def chat_stream(
 
     async def event_generator():
         try:
-            async for token in stream_answer(
+            async for event_name, data in stream_answer(
                 client, db, payload.chat_id, payload.message, payload.top_k, payload.model
             ):
-                yield {"event": "token", "data": token}
+                yield {"event": event_name, "data": data}
             yield {"event": "done", "data": ""}
         except Exception as exc:
             yield {"event": "error", "data": str(exc)}

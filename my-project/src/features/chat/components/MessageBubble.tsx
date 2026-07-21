@@ -2,6 +2,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { cn } from "@/lib/utils";
+import { SourcePanel } from "@/features/chat/components/SourcePanel";
 import type { Message } from "@/features/chat/hooks/useChat";
 
 const markdownComponents: Components = {
@@ -25,7 +26,7 @@ export function MessageBubble({ message }: { message: Message }) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[75%] rounded-2xl bg-muted px-4 py-2 text-sm text-foreground">
+        <div className="max-w-[75%] rounded-xl bg-muted px-4 py-2 text-sm text-foreground">
           {message.content}
         </div>
       </div>
@@ -34,6 +35,7 @@ export function MessageBubble({ message }: { message: Message }) {
 
   return (
     <div className={cn("max-w-none text-sm text-foreground", !message.content && "text-muted-foreground")}>
+      {message.sources?.length ? <SourcePanel sources={message.sources} /> : null}
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
         {message.content}
       </ReactMarkdown>

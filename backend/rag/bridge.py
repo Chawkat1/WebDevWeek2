@@ -4,7 +4,11 @@ adds rag_setup/ to sys.path and reuses its pieces directly instead of
 reimplementing or relocating that code.
 
 retrieve_context() reuses retrieve()'s hybrid search + generate()'s
-MIN_SCORE short-circuit and _format_context() as-is. generate_stream_qwen()
+MIN_SCORE short-circuit and _format_context() as-is, and additionally
+builds a SourceChunk per retrieved object (chunk_id/section/page/block_type/
+snippet) for the frontend's source panel -- the breadcrumb-joining logic is
+duplicated locally rather than reaching into _format_context()'s internals.
+generate_stream_qwen()
 is new: generate() itself calls Ollama with stream=False via urllib and
 returns one blocking string, which doesn't fit an SSE endpoint, so this
 streams the same request/prompt over httpx with stream=True instead.
@@ -17,6 +21,7 @@ modified.
 """
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -41,23 +46,51 @@ from phase6_generate.generate import (
 
 from backend.core.config import settings
 
-__all__ = ["retrieve_context", "generate_stream_qwen", "generate_stream_gemini"]
+__all__ = ["SourceChunk", "retrieve_context", "generate_stream_qwen", "generate_stream_gemini"]
 
 GEMINI_MODEL = "gemini-2.5-flash"  # matches phase7_evaluate/evaluate.py's GEMINI_MODEL
 
 _gemini_client: genai.Client | None = None
 
 
+@dataclass
+class SourceChunk:
+    chunk_id: int
+    section: str
+    page: int | None
+    block_type: str
+    snippet: str
+
+
 def retrieve_context(
     client: weaviate.WeaviateClient, query: str, top_k: int = 5
-) -> str | None:
+) -> tuple[str, list[SourceChunk]] | None:
     """Sync (GPU/network-bound) -- run this via run_in_threadpool from async
-    code. Returns the formatted context string, or None if retrieval came
-    back empty/all-low-score (same threshold generate() uses)."""
+    code. Returns (formatted context string, source metadata per chunk), or
+    None if retrieval came back empty/all-low-score (same threshold
+    generate() uses)."""
     response = retrieve(client, query, top_k=top_k)
     if not response.objects or max(obj.metadata.score for obj in response.objects) < MIN_SCORE:
         return None
-    return _format_context(response.objects)
+
+    context = _format_context(response.objects)
+
+    sources = []
+    for obj in response.objects:
+        section_path = obj.properties.get("section_path", [])
+        breadcrumb = " > ".join(p for p in section_path if p) or "(no heading)"
+        text = obj.properties.get("text", "")
+        sources.append(
+            SourceChunk(
+                chunk_id=obj.properties.get("chunk_index"),
+                section=breadcrumb,
+                page=obj.properties.get("page_start"),
+                block_type=obj.properties.get("block_type", "text"),
+                snippet=text[:140],
+            )
+        )
+
+    return context, sources
 
 
 async def generate_stream_qwen(

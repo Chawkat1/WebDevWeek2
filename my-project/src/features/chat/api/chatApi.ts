@@ -15,8 +15,17 @@ export function createChat(): Promise<ChatSummary> {
   });
 }
 
+export interface Source {
+  chunk_id: number;
+  section: string;
+  page: number | null;
+  block_type: string;
+  snippet: string;
+}
+
 export type StreamEvent =
   | { type: "token"; data: string }
+  | { type: "sources"; data: Source[] }
   | { type: "done" }
   | { type: "error"; data: string };
 
@@ -68,6 +77,7 @@ export async function* streamChatMessage(
         .join("\n");
 
       if (eventType === "token") yield { type: "token", data };
+      else if (eventType === "sources") yield { type: "sources", data: JSON.parse(data) as Source[] };
       else if (eventType === "done") yield { type: "done" };
       else if (eventType === "error") yield { type: "error", data };
     }
