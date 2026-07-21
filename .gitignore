@@ -42,6 +42,7 @@ env/
 rag_setup/data/
 rag_setup/output/
 rag_setup/video/
+backend/data/
 *.zip
 
 # Misc

@@ -106,6 +106,20 @@ typo, two boxes both labeled "2.7"; `functions.txt` and this doc use the correct
   instead, which reflects WSL2's actual network routing (unaffected by DNS policy, unlike
   `/etc/resolv.conf`) — more reliable in general, not just a fix for this one network. An explicit
   `OLLAMA_HOST` env var still overrides both if ever needed.
+- **FastAPI backend added 2026-07-21, same bypass-install pattern as `pylate`/`deepeval`/`ollama`/
+  `google-genai` above**: `fastapi`, `uvicorn`, `sse-starlette`, `httpx` installed via `uv pip
+  install` directly into this `.venv`, not declared in `pyproject.toml`/`uv.lock` — a future `uv
+  sync` will silently remove them too. The backend itself lives outside this folder, at
+  `../backend/` (sibling to `rag_setup/`), and imports `retrieve()`/`generate()`'s pieces via
+  `sys.path` injection from `backend/rag/bridge.py` rather than this folder importing anything back
+  — `rag_setup/` itself is untouched by the backend's existence. Run it with `uv run --no-sync
+  uvicorn backend.main:app --reload --app-dir ..` from inside `rag_setup/` (needs `--no-sync` for
+  the same `sentence-transformers==5.3.0` pin reason as every other command here, since retrieval
+  still goes through `phase5_retrieve.retrieve`, which loads the ColBERT model).
+- **`sqlalchemy` added 2026-07-21, same bypass pattern**, for the backend's chat/message
+  persistence (`backend/repositories/`) — a sqlite file at `backend/data/app.db`. Sync engine, not
+  `aiosqlite`, since every DB call is already `run_in_threadpool`'d from async route/service code,
+  same as the Weaviate client. Also not declared in `pyproject.toml`/`uv.lock`.
 
 ## Commands
 
