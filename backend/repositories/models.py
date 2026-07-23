@@ -37,5 +37,8 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    # "generating" while a detached asyncio task (generation_registry) is still producing
+    # tokens, "complete" once persisted, "error" if generation failed.
+    status: Mapped[str] = mapped_column(String(16), default="complete")
 
     chat: Mapped["Chat"] = relationship(back_populates="messages")

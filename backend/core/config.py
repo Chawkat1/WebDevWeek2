@@ -25,5 +25,10 @@ class Settings(BaseSettings):
     # Unprefixed (bypasses env_prefix above) -- matches the real env var name in rag_setup/.env.
     google_api_key: str | None = Field(default=None, validation_alias="GOOGLE_API_KEY")
 
+    # Below this, retrieval is confident enough to answer strictly from RAG context (mode="rag").
+    # Between MIN_SCORE (generate.py) and this, falls back to the model's own general knowledge
+    # (mode="fallback") instead of forcing a strict-context answer onto an off-topic query.
+    relevance_threshold: float = 0.75
+
 
 settings = Settings()

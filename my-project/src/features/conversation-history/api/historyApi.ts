@@ -6,6 +6,7 @@ export interface MessageOut {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  status: "generating" | "complete" | "error";
 }
 
 export interface ChatDetail extends ChatSummary {
@@ -18,4 +19,8 @@ export function listChats(): Promise<ChatSummary[]> {
 
 export function getChat(chatId: string): Promise<ChatDetail> {
   return apiFetch<ChatDetail>(`/chats/${chatId}`);
+}
+
+export function deleteChat(chatId: string): Promise<void> {
+  return apiFetch<void>(`/chats/${chatId}`, { method: "DELETE" });
 }

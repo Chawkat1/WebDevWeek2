@@ -1,19 +1,42 @@
+import asyncio
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes.chat import router as chat_router
 from backend.api.routes.chats import router as chats_router
 from backend.core.config import settings
+from backend.rag.bridge import OLLAMA_HOST, OLLAMA_MODEL
 from backend.repositories.db import init_db
 from backend.repositories.weaviate_client import connect
+
+
+async def _warm_up_ollama() -> None:
+    """Fire-and-forget: loads the model into GPU memory in the background at
+    startup instead of paying that cost (measured ~215s cold, see bridge.py's
+    keep_alive comment) on whichever user's message happens to arrive first."""
+    try:
+        async with httpx.AsyncClient(timeout=280) as http_client:
+            await http_client.post(
+                f"{OLLAMA_HOST}/api/chat",
+                json={
+                    "model": OLLAMA_MODEL,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "stream": False,
+                    "keep_alive": "30m",
+                },
+            )
+    except Exception:
+        pass  # best-effort -- the first real request will just pay the cold-start cost instead
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     app.state.weaviate_client = connect()
+    asyncio.create_task(_warm_up_ollama())
     try:
         yield
     finally:

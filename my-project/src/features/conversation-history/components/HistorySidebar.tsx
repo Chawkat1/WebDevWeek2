@@ -10,6 +10,7 @@ export function HistorySidebar({
   activeChatId,
   onSelect,
   onNewChat,
+  onDelete,
   open,
   onClose,
 }: {
@@ -17,6 +18,7 @@ export function HistorySidebar({
   activeChatId: string | null;
   onSelect: (chatId: string) => void;
   onNewChat: () => void;
+  onDelete: (chatId: string) => void;
   open: boolean;
   onClose: () => void;
 }) {
@@ -36,7 +38,7 @@ export function HistorySidebar({
       )}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-full w-64 shrink-0 flex-col border-r border-border/60 bg-background transition-transform md:static md:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex h-full w-64 shrink-0 flex-col border-r border-border/60 bg-surface-raised transition-transform md:static md:translate-x-0",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
@@ -46,7 +48,7 @@ export function HistorySidebar({
             New chat
           </Button>
         </div>
-        <ChatHistoryList chats={chats} activeChatId={activeChatId} onSelect={handleSelect} />
+        <ChatHistoryList chats={chats} activeChatId={activeChatId} onSelect={handleSelect} onDelete={onDelete} />
       </aside>
     </>
   );

@@ -8,7 +8,8 @@ import { HistorySidebar } from "@/features/conversation-history/components/Histo
 import { useChatHistory } from "@/features/conversation-history/hooks/useChatHistory";
 
 function App() {
-  const { chats, activeChatId, error, startNewChat, selectChat } = useChatHistory();
+  const { chats, activeChatId, sessionKey, error, startNewChat, selectChat, refreshChats, deleteChat, registerCreatedChat } =
+    useChatHistory();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
@@ -28,20 +29,22 @@ function App() {
         activeChatId={activeChatId}
         onSelect={selectChat}
         onNewChat={startNewChat}
+        onDelete={deleteChat}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
       <div className="flex flex-1 flex-col">
-        {activeChatId ? (
-          <ChatPage key={activeChatId} chatId={activeChatId} />
-        ) : (
+        {error && chats.length === 0 && !activeChatId ? (
           <div className="flex flex-1 items-center justify-center p-4">
-            {error ? (
-              <ErrorBanner message={error} />
-            ) : (
-              <p className="text-sm text-muted-foreground">Connecting...</p>
-            )}
+            <ErrorBanner message={error} />
           </div>
+        ) : (
+          <ChatPage
+            key={sessionKey}
+            chatId={activeChatId}
+            onMessageSettled={refreshChats}
+            onChatCreated={registerCreatedChat}
+          />
         )}
       </div>
     </div>

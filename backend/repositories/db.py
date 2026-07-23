@@ -21,3 +21,12 @@ def _enable_foreign_keys(dbapi_connection, connection_record):
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    # create_all() only creates missing tables, it never alters existing ones -- this repo's
+    # messages table predates the status column, so add it in place rather than requiring the
+    # existing backend/data/app.db (real test chat history) to be deleted.
+    with engine.connect() as conn:
+        try:
+            conn.exec_driver_sql("ALTER TABLE messages ADD COLUMN status TEXT DEFAULT 'complete'")
+            conn.commit()
+        except Exception:
+            pass  # column already exists
