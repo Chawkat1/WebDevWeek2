@@ -1,0 +1,16 @@
+name: "CodeQL config -- FastAPI backend + React frontend only"
+
+# Scoped deliberately to the two codebases Stage 1 asked for: the FastAPI backend and the React
+# frontend. rag_setup (notebooks/data-prep scratch, not the served app) and auth-service (a
+# separate .NET codebase, out of scope for this pass) are excluded rather than just left unlisted,
+# so the intent is explicit if either directory grows Python/JS files later.
+paths:
+  - backend
+  - my-project/src
+
+paths-ignore:
+  - "**/node_modules/**"
+  - "**/dist/**"
+  - "**/*.min.js"
+  - rag_setup
+  - auth-service
