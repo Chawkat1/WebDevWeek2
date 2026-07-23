@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 import httpx
@@ -11,6 +12,14 @@ from backend.core.config import settings
 from backend.rag.bridge import OLLAMA_HOST, OLLAMA_MODEL
 from backend.repositories.db import init_db
 from backend.repositories.weaviate_client import connect
+
+# Without this, Python's root logger defaults to WARNING and silently drops every logger.info()
+# call in the process -- including db.py's startup Mongo-connectivity log, whose entire purpose
+# is to be loud and visible (see its docstring on why that matters for this project's real,
+# confirmed local-dev Mongo port collision). uvicorn configures its OWN loggers regardless of
+# this; this line is what makes ours (and any other plain `logging.getLogger(...)` in this
+# codebase) actually reach the console too.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
 
 
 async def _warm_up_ollama() -> None:

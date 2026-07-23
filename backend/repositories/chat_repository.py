@@ -1,123 +1,211 @@
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+"""The exclusive owner of the `chats` collection -- see db.py and the root README's ownership
+rule. Every read/write against `chats` goes through this module and nothing else; this file
+contains zero access to the `users` collection (that's users_readonly.py's job, deliberately
+kept separate so a `grep insert_one\\|update_one\\|delete_one` here always returns nothing --
+that grep is exactly what the architecture's verification checklist asks for).
 
-from backend.repositories.models import Chat, Message
+Documents embed their messages array (see models.py's docstring for why) and use plain `_id`/
+`id` string values throughout, matching the pre-Mongo SQLite schema's id shapes exactly -- no
+ObjectId anywhere in this file, so nothing above this layer (routes, schemas, the frontend) had
+to change its notion of what a chat/message id looks like.
+"""
+import uuid
+from datetime import datetime, timezone
 
-
-def create_chat(db: Session, title: str | None = None) -> Chat:
-    chat = Chat(title=title)
-    db.add(chat)
-    db.commit()
-    db.refresh(chat)
-    return chat
-
-
-def list_chats(db: Session) -> list[Chat]:
-    stmt = select(Chat).order_by(Chat.created_at.desc())
-    return list(db.execute(stmt).scalars())
-
-
-def get_chat(db: Session, chat_id: str) -> Chat | None:
-    stmt = select(Chat).options(selectinload(Chat.messages)).where(Chat.id == chat_id)
-    return db.execute(stmt).scalar_one_or_none()
+from backend.repositories import feedback_repository
+from backend.repositories.db import get_chats_collection
+from backend.repositories.models import ChatDoc, MessageDoc
 
 
-def delete_chat(db: Session, chat_id: str) -> bool:
-    chat = db.get(Chat, chat_id)
-    if chat is None:
-        return False
-    db.delete(chat)
-    db.commit()
-    return True
+def _new_id() -> str:
+    return uuid.uuid4().hex
 
 
-def add_message(db: Session, chat_id: str, role: str, content: str, status: str = "complete") -> Message:
-    message = Message(chat_id=chat_id, role=role, content=content, status=status)
-    db.add(message)
-    db.commit()
-    db.refresh(message)
-    return message
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
-def get_message(db: Session, message_id: str) -> Message | None:
-    return db.get(Message, message_id)
+def _to_summary(doc: ChatDoc) -> dict:
+    return {"id": doc["_id"], "user_id": doc.get("user_id"), "title": doc.get("title"), "created_at": doc["created_at"]}
 
 
-def finalize_message(db: Session, message_id: str, content: str, status: str = "complete") -> None:
-    message = db.get(Message, message_id)
-    if message is None:
-        return
-    message.content = content
-    message.status = status
-    db.commit()
+def _to_detail(doc: ChatDoc) -> dict:
+    # Enrich each message with its feedback state (one query for the whole chat, not one per
+    # message) so the thumbs up/down UI shows the right already-submitted state after a reload
+    # instead of resetting to blank every time -- same reasoning as sources, see that field's
+    # comment on MessageDoc.
+    feedback_by_message = feedback_repository.get_feedback_for_chat(doc["_id"])
+    messages = [{**m, "feedback": feedback_by_message.get(m["id"])} for m in doc.get("messages", [])]
+    return {**_to_summary(doc), "messages": messages}
 
 
-def update_chat_title(db: Session, chat_id: str, title: str) -> None:
-    chat = db.get(Chat, chat_id)
-    if chat is None:
-        return
-    chat.title = title
-    db.commit()
+def create_chat(user_id: str | None, title: str | None = None) -> dict:
+    doc: ChatDoc = {
+        "_id": _new_id(),
+        "user_id": user_id,
+        "title": title,
+        "created_at": _utcnow(),
+        "messages": [],
+    }
+    get_chats_collection().insert_one(doc)
+    return _to_summary(doc)
 
 
-def reset_message_for_regeneration(db: Session, message_id: str) -> Message | None:
-    message = db.get(Message, message_id)
-    if message is None:
+def list_chats(user_id: str) -> list[dict]:
+    cursor = get_chats_collection().find({"user_id": user_id}).sort("created_at", -1)
+    return [_to_summary(doc) for doc in cursor]
+
+
+def get_chat(chat_id: str, user_id: str) -> dict | None:
+    doc = get_chats_collection().find_one({"_id": chat_id, "user_id": user_id})
+    if doc is None:
         return None
-    message.content = ""
-    message.status = "generating"
-    db.commit()
-    db.refresh(message)
-    return message
+    return _to_detail(doc)
 
 
-def update_message_content(db: Session, message_id: str, content: str) -> Message | None:
-    message = db.get(Message, message_id)
-    if message is None:
+def delete_chat(chat_id: str, user_id: str) -> bool:
+    result = get_chats_collection().delete_one({"_id": chat_id, "user_id": user_id})
+    return result.deleted_count > 0
+
+
+def add_message(chat_id: str, role: str, content: str, status: str = "complete") -> dict:
+    message: MessageDoc = {
+        "id": _new_id(),
+        "role": role,  # type: ignore[typeddict-item]
+        "content": content,
+        "created_at": _utcnow(),
+        "status": status,  # type: ignore[typeddict-item]
+    }
+    get_chats_collection().update_one({"_id": chat_id}, {"$push": {"messages": message}})
+    return dict(message)
+
+
+def get_message(message_id: str) -> dict | None:
+    doc = get_chats_collection().find_one(
+        {"messages.id": message_id}, {"messages.$": 1}
+    )
+    if doc is None or not doc.get("messages"):
         return None
-    message.content = content
-    db.commit()
-    db.refresh(message)
+    message = dict(doc["messages"][0])
+    message["chat_id"] = doc["_id"]
     return message
 
 
-def delete_messages_after(db: Session, chat_id: str, message_id: str) -> None:
-    anchor = db.get(Message, message_id)
+def finalize_message(
+    message_id: str, content: str, status: str = "complete", sources: list[dict] | None = None
+) -> None:
+    """`sources` is only ever passed by a RAG-mode generation (see rag_service.py) -- omitted
+    (None) for a fallback-mode answer or a user message, in which case the field is simply left
+    unset rather than written as an empty list, so `MessageOut.sources` reads as null/absent
+    for those, matching "this message genuinely has no sources" rather than implying an empty
+    RAG lookup happened.
+
+    No `versions` bookkeeping here, deliberately -- the version being superseded by *this*
+    generation was already archived (using the content it had at that moment) by
+    reset_message_for_regeneration before this generation even started. This function only ever
+    writes the message's current/top-level answer, exactly as it did before version history
+    existed."""
+    update: dict = {"messages.$.content": content, "messages.$.status": status}
+    if sources is not None:
+        update["messages.$.sources"] = sources
+    get_chats_collection().update_one({"messages.id": message_id}, {"$set": update})
+
+
+def update_chat_title(chat_id: str, title: str) -> None:
+    get_chats_collection().update_one({"_id": chat_id}, {"$set": {"title": title}})
+
+
+def reset_message_for_regeneration(message_id: str) -> dict | None:
+    """Archives the current answer into `versions` (see models.py's MessageDoc docstring) before
+    clearing content/status/sources for the new generation -- "regenerate" now means create a
+    new version, not silently overwrite the old one. The first regeneration of a message seeds a
+    fresh `versions` array with just this one archived entry; each later regeneration appends
+    another, so the array only ever grows, never gets pruned or overwritten in place.
+
+    A prior attempt that itself ended in "error" (e.g. a transient upstream 503) has no real
+    content worth keeping -- archiving it would occupy a version slot with a blank entry the user
+    can cycle to and see nothing. Only a previously-"complete" answer gets archived; an errored
+    attempt is discarded outright and this call behaves like a plain retry."""
+    existing = get_message(message_id)
+    if existing is None:
+        return None
+
+    if existing.get("status") != "complete":
+        get_chats_collection().update_one(
+            {"messages.id": message_id},
+            {"$set": {
+                "messages.$.content": "",
+                "messages.$.status": "generating",
+                "messages.$.sources": [],
+            }},
+        )
+        return get_message(message_id)
+
+    archived_version = {
+        "content": existing.get("content", ""),
+        "status": existing.get("status", "complete"),
+        "sources": existing.get("sources"),
+        "created_at": _utcnow(),
+    }
+    versions = (existing.get("versions") or []) + [archived_version]
+
+    get_chats_collection().update_one(
+        {"messages.id": message_id},
+        {
+            "$set": {
+                "messages.$.content": "",
+                "messages.$.status": "generating",
+                "messages.$.sources": [],
+                "messages.$.versions": versions,
+            }
+        },
+    )
+    return get_message(message_id)
+
+
+def update_message_content(message_id: str, content: str) -> dict | None:
+    get_chats_collection().update_one(
+        {"messages.id": message_id}, {"$set": {"messages.$.content": content}}
+    )
+    return get_message(message_id)
+
+
+def delete_messages_after(chat_id: str, message_id: str) -> None:
+    doc = get_chats_collection().find_one({"_id": chat_id}, {"messages": 1})
+    if doc is None:
+        return
+    messages = doc.get("messages", [])
+    anchor = next((m for m in messages if m["id"] == message_id), None)
     if anchor is None:
         return
-    stmt = select(Message).where(Message.chat_id == chat_id, Message.created_at > anchor.created_at)
-    for message in db.execute(stmt).scalars():
-        db.delete(message)
-    db.commit()
+    kept = [m for m in messages if m["created_at"] <= anchor["created_at"]]
+    get_chats_collection().update_one({"_id": chat_id}, {"$set": {"messages": kept}})
 
 
-def get_history_before(db: Session, chat_id: str, before: Message, limit: int = 12) -> list[Message]:
-    """Prior turns strictly before `before` (the user message a generation is
-    about to answer), oldest first, capped at `limit` to bound prompt growth
-    on long chats -- threaded into the LLM's messages array so conversational
-    follow-ups (e.g. "explain more") have real context to work from. Previously
-    no history was threaded into any generation call at all."""
-    stmt = (
-        select(Message)
-        .where(Message.chat_id == chat_id, Message.created_at < before.created_at)
-        .order_by(Message.created_at.desc())
-        .limit(limit)
-    )
-    return list(reversed(list(db.execute(stmt).scalars())))
-
-
-def get_preceding_user_message(db: Session, chat_id: str, assistant_message_id: str) -> Message | None:
-    assistant_message = db.get(Message, assistant_message_id)
-    if assistant_message is None:
+def get_preceding_user_message(chat_id: str, assistant_message_id: str) -> dict | None:
+    doc = get_chats_collection().find_one({"_id": chat_id}, {"messages": 1})
+    if doc is None:
         return None
-    stmt = (
-        select(Message)
-        .where(
-            Message.chat_id == chat_id,
-            Message.role == "user",
-            Message.created_at < assistant_message.created_at,
-        )
-        .order_by(Message.created_at.desc())
-        .limit(1)
-    )
-    return db.execute(stmt).scalar_one_or_none()
+    messages = doc.get("messages", [])
+    idx = next((i for i, m in enumerate(messages) if m["id"] == assistant_message_id), None)
+    if idx is None:
+        return None
+    for m in reversed(messages[:idx]):
+        if m["role"] == "user":
+            return dict(m)
+    return None
+
+
+def get_history_before(chat_id: str, before_message_id: str, limit: int = 12) -> list[dict]:
+    """Prior turns strictly before `before_message_id` (the message this generation is
+    answering), oldest first, capped at `limit` -- threaded into the LLM's messages array so
+    conversational follow-ups (e.g. "explain more") have real context to work from. The
+    embedded messages array is already in chronological order (always appended via add_message),
+    so "everything before this id's index" is equivalent to the old SQLite version's
+    "everything with an earlier created_at"."""
+    doc = get_chats_collection().find_one({"_id": chat_id}, {"messages": 1})
+    if doc is None:
+        return []
+    messages = doc.get("messages", [])
+    idx = next((i for i, m in enumerate(messages) if m["id"] == before_message_id), len(messages))
+    return [dict(m) for m in messages[max(0, idx - limit):idx]]

@@ -8,7 +8,6 @@ from starlette.concurrency import run_in_threadpool
 from backend.core.config import settings
 from backend.rag import bridge
 from backend.repositories import chat_repository
-from backend.repositories.db import SessionLocal
 from backend.services import generation_registry
 
 
@@ -37,16 +36,23 @@ async def run_generation(
     model response (which can ask a clarifying question or answer
     conversationally) instead of a canned refusal, which is what "explain
     more" used to hit almost every time (a 2-word phrase scores ~0 against
-    this CIS-Controls corpus)."""
-    db = SessionLocal()
+    this CIS-Controls corpus). No DB session to open/close anymore -- pymongo's MongoClient is
+    a pooled connection reused across the process (see repositories/db.py), unlike the old
+    SQLAlchemy SessionLocal this replaced, which needed an explicit per-task session."""
     chunks: list[str] = []
+    # Set only in RAG mode (see below) -- threaded into every finalize_message call so the
+    # Sources panel/inline citations survive a reload instead of only ever existing transiently
+    # in the SSE stream (which is all `generation_registry.publish(..., "sources", ...)` below
+    # ever gave the frontend before this).
+    sources_list: list[dict] | None = None
     try:
         result = await run_in_threadpool(bridge.retrieve_context, client, query, top_k)
         generate_stream = bridge.generate_stream_gemini if model == "gemini" else bridge.generate_stream_qwen
 
         if result is not None and result.max_score >= settings.relevance_threshold:
             generation_registry.publish(message_id, "mode", "rag")
-            generation_registry.publish(message_id, "sources", json.dumps([asdict(s) for s in result.sources]))
+            sources_list = [asdict(s) for s in result.sources]
+            generation_registry.publish(message_id, "sources", json.dumps(sources_list))
             context = result.context
             system_prompt = bridge.CHAT_SYSTEM_PROMPT
         else:
@@ -62,21 +68,20 @@ async def run_generation(
                 generation_registry.publish(message_id, "reasoning", text)
 
         await run_in_threadpool(
-            chat_repository.finalize_message, db, message_id, "".join(chunks), "complete"
+            chat_repository.finalize_message, message_id, "".join(chunks), "complete", sources_list
         )
     except asyncio.CancelledError:
         # User-requested stop (generation_registry.cancel()) -- keep whatever was generated so
         # far instead of losing it, then let the cancellation propagate as usual (don't swallow
         # it: this is a BaseException, not Exception, so the branch below never catches it).
         await run_in_threadpool(
-            chat_repository.finalize_message, db, message_id, "".join(chunks), "complete"
+            chat_repository.finalize_message, message_id, "".join(chunks), "complete", sources_list
         )
         raise
     except Exception as exc:
         generation_registry.publish(message_id, "error", str(exc))
         await run_in_threadpool(
-            chat_repository.finalize_message, db, message_id, "".join(chunks), "error"
+            chat_repository.finalize_message, message_id, "".join(chunks), "error", sources_list
         )
     finally:
         generation_registry.mark_done(message_id)
-        db.close()

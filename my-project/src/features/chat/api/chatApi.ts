@@ -1,4 +1,5 @@
 import { API_BASE_URL, apiFetch } from "@/lib/api-client";
+import { attachAuthHeader } from "@/lib/auth-client";
 
 export type ModelId = "qwen" | "gemini";
 export type ReasoningMode = "concise" | "detailed";
@@ -25,6 +26,37 @@ export interface Source {
 }
 
 export type AnswerMode = "rag" | "fallback";
+
+/** A superseded (replaced-by-regeneration) answer version -- a frozen snapshot, never the
+ * currently-displayed content (that's always the message's own top-level content/sources). */
+export interface Version {
+  content: string;
+  status: string;
+  sources: Source[] | null;
+  created_at: string;
+}
+
+export type FeedbackRating = "up" | "down";
+
+export interface Feedback {
+  rating: FeedbackRating;
+  reason: string | null;
+  comment: string | null;
+}
+
+/** `reason` is required by the backend for a "down" rating (422 otherwise), always optional
+ * for "up" -- enforced there, not here, so there's exactly one place that decision lives. */
+export function submitFeedback(
+  messageId: string,
+  rating: FeedbackRating,
+  reason?: string,
+  comment?: string,
+): Promise<Feedback> {
+  return apiFetch<Feedback>(`/messages/${messageId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify({ rating, reason, comment }),
+  });
+}
 
 export type StreamEvent =
   | { type: "token"; data: string }
@@ -100,7 +132,10 @@ export function stopGeneration(messageId: string): Promise<void> {
  * endings normalized before splitting on the blank-line event boundary).
  */
 async function* subscribeToStream(url: string): AsyncGenerator<StreamEvent> {
-  const response = await fetch(url);
+  // A plain `Authorization` header, not native EventSource -- see the module docstring above on
+  // why this already uses a hand-rolled fetch reader; that choice is what makes attaching a
+  // Bearer token here trivial (EventSource has no way to set custom headers at all).
+  const response = await fetch(url, { headers: attachAuthHeader() });
 
   if (!response.ok || !response.body) {
     throw new Error(`Request failed: ${response.status} ${response.statusText}`);

@@ -90,6 +90,7 @@ export function Composer({
         )}
       </div>
       <form
+        data-tour="composer"
         onSubmit={onSubmit}
         className={cn(
           "flex items-end gap-2 rounded-xl border border-border/60 bg-surface-card p-2",

@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="RagAuth.Api/RagAuth.Api.csproj" />
+  <Project Path="RagAuth.Application/RagAuth.Application.csproj" />
+  <Project Path="RagAuth.Domain/RagAuth.Domain.csproj" />
+  <Project Path="RagAuth.Infrastructure/RagAuth.Infrastructure.csproj" />
+</Solution>

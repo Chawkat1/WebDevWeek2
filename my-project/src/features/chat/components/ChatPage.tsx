@@ -22,8 +22,18 @@ export function ChatPage({
   onMessageSettled?: () => void;
   onChatCreated?: (chat: ChatSummary) => void;
 }) {
-  const { messages, status, error, reasoningPreview, sendMessage, regenerateMessage, editMessage, stopGeneration, ready } =
-    useChat(chatId, onMessageSettled, onChatCreated);
+  const {
+    messages,
+    status,
+    error,
+    reasoningPreview,
+    sendMessage,
+    regenerateMessage,
+    editMessage,
+    stopGeneration,
+    submitFeedback,
+    ready,
+  } = useChat(chatId, onMessageSettled, onChatCreated);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<ModelId>("qwen");
   const [reasoningMode, setReasoningMode] = useState<ReasoningMode>(loadReasoningMode);
@@ -105,6 +115,7 @@ export function ChatPage({
         reasoningPreview={reasoningPreview}
         onEditMessage={handleEditMessage}
         onRegenerate={handleRegenerate}
+        onFeedback={submitFeedback}
       />
 
       <div className="mx-auto w-full max-w-3xl px-4 pb-6">

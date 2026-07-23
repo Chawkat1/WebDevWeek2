@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 
-import type { ModelId, ReasoningMode } from "@/features/chat/api/chatApi";
+import type { FeedbackRating, ModelId, ReasoningMode } from "@/features/chat/api/chatApi";
 import { MessageBubble } from "@/features/chat/components/MessageBubble";
 import type { ChatStatus, Message } from "@/features/chat/hooks/useChat";
+import { ContentTourSpotlights } from "@/features/onboarding/components/ContentTourSpotlights";
 
 const NEAR_BOTTOM_THRESHOLD_PX = 100;
 
@@ -14,6 +15,7 @@ export function MessageList({
   reasoningPreview,
   onEditMessage,
   onRegenerate,
+  onFeedback,
 }: {
   messages: Message[];
   status: ChatStatus;
@@ -22,6 +24,7 @@ export function MessageList({
   reasoningPreview?: string;
   onEditMessage: (messageId: string, content: string) => void;
   onRegenerate: (messageId: string) => void;
+  onFeedback: (messageId: string, rating: FeedbackRating, reason?: string, comment?: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
@@ -61,6 +64,11 @@ export function MessageList({
               disabled={busy}
               onEdit={message.role === "user" ? (content) => onEditMessage(message.id, content) : undefined}
               onRegenerate={message.id === lastAssistantId ? () => onRegenerate(message.id) : undefined}
+              onFeedback={
+                message.role === "assistant"
+                  ? (rating, reason, comment) => onFeedback(message.id, rating, reason, comment)
+                  : undefined
+              }
               isLastAssistant={message.id === lastAssistantId}
               thinking={isThinking}
               reasoningPreview={reasoningPreview}
@@ -70,6 +78,7 @@ export function MessageList({
           );
         })}
       </div>
+      <ContentTourSpotlights />
     </div>
   );
 }

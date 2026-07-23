@@ -7,12 +7,16 @@ import {
   regenerateMessage as regenerateMessageRequest,
   stopGeneration as stopGenerationRequest,
   streamMessage,
+  submitFeedback as submitFeedbackRequest,
   type AnswerMode,
   type ChatSummary,
+  type Feedback,
+  type FeedbackRating,
   type ModelId,
   type ReasoningMode,
   type Source,
   type StreamEvent,
+  type Version,
 } from "@/features/chat/api/chatApi";
 import { getChat } from "@/features/conversation-history/api/historyApi";
 
@@ -22,6 +26,10 @@ export interface Message {
   content: string;
   sources?: Source[];
   answerMode?: AnswerMode;
+  feedback?: Feedback | null;
+  // Superseded (replaced-by-regeneration) versions only, oldest first -- never includes this
+  // message's own current content/sources above. See MessageBubble.tsx for the cycling UI.
+  versions?: Version[];
 }
 
 export type ChatStatus = "initializing" | "idle" | "thinking" | "streaming" | "error";
@@ -150,7 +158,20 @@ export function useChat(
     getChat(chatId)
       .then((chat) => {
         if (cancelled) return;
-        setMessages(chat.messages.map((m) => ({ id: m.id, role: m.role, content: m.content })));
+        // sources/feedback included -- previously dropped here even when the backend did return
+        // them (before this, it never did), which is why the Sources panel/inline citations and
+        // the thumbs up/down state vanished on reload for a message that clearly had them
+        // moments earlier.
+        setMessages(
+          chat.messages.map((m) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            sources: m.sources,
+            feedback: m.feedback,
+            versions: m.versions,
+          })),
+        );
 
         const last = chat.messages[chat.messages.length - 1];
         if (last?.status === "generating") {
@@ -226,8 +247,29 @@ export function useChat(
     if (status === "thinking" || status === "streaming") return;
 
     setError(null);
+    // Archives the current answer into `versions` right here, locally, the instant regeneration
+    // starts -- mirrors exactly what the backend's reset_message_for_regeneration does (see that
+    // function's docstring), so the "N/M" version indicator updates immediately instead of only
+    // after the next full reload. A previous attempt that errored out before any tokens arrived
+    // has empty content -- nothing worth keeping, so it's discarded rather than archived (matches
+    // the backend: only a genuinely-complete answer occupies a version slot).
     setMessages((prev) =>
-      prev.map((m) => (m.id === messageId ? { id: m.id, role: "assistant", content: "" } : m)),
+      prev.map((m) => {
+        if (m.id !== messageId) return m;
+        if (!m.content) return { id: m.id, role: "assistant", content: "", versions: m.versions };
+        const archived: Version = {
+          content: m.content,
+          status: "complete",
+          sources: m.sources ?? null,
+          created_at: new Date().toISOString(),
+        };
+        return {
+          id: m.id,
+          role: "assistant",
+          content: "",
+          versions: [...(m.versions ?? []), archived],
+        };
+      }),
     );
     setStatus("thinking");
 
@@ -277,6 +319,33 @@ export function useChat(
     if (activeMessageId) void stopGenerationRequest(activeMessageId);
   }, [activeMessageId]);
 
+  /** Optimistic: reflects the new rating locally immediately (so the button highlights without
+   * waiting on the round-trip), then rolls back to whatever the message had before if the
+   * request actually fails -- rare (network/expired session), but silently keeping a rating the
+   * server never saw would be worse than a brief flicker back to unrated. */
+  const submitFeedback = useCallback(async (
+    messageId: string,
+    rating: FeedbackRating,
+    reason?: string,
+    comment?: string,
+  ) => {
+    let previous: Feedback | null | undefined;
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== messageId) return m;
+        previous = m.feedback;
+        return { ...m, feedback: { rating, reason: reason ?? null, comment: comment ?? null } };
+      }),
+    );
+    try {
+      const confirmed = await submitFeedbackRequest(messageId, rating, reason, comment);
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback: confirmed } : m)));
+    } catch (err) {
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback: previous } : m)));
+      setError(err instanceof Error ? err.message : "Could not submit feedback.");
+    }
+  }, []);
+
   return {
     messages,
     status,
@@ -286,6 +355,7 @@ export function useChat(
     regenerateMessage,
     editMessage,
     stopGeneration,
+    submitFeedback,
     ready: status !== "initializing",
   };
 }

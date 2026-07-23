@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>a9718ab2-da00-4fe3-9587-fec0819d806e</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.10" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RagAuth.Domain\RagAuth.Domain.csproj" />
+    <ProjectReference Include="..\RagAuth.Application\RagAuth.Application.csproj" />
+    <ProjectReference Include="..\RagAuth.Infrastructure\RagAuth.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
