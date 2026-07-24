@@ -55,3 +55,14 @@ backend/data/
 
 # Misc
 *.Zone.Identifier
+
+# Local notes, planning dumps, and writeup artifacts -- kept on disk for continuity between
+# sessions (Claude Code reads local files regardless of git tracking status) but never pushed.
+# README.md (any folder) and rag_setup/CLAUDE.md are explicit exceptions: CLAUDE.md is a required
+# grading deliverable (the AI-tooling artifact), and READMEs are real setup documentation.
+*.txt
+*.md
+!README.md
+!**/README.md
+!rag_setup/CLAUDE.md
+Frontend_Engineering_Report.docx
