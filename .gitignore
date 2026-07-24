@@ -1,0 +1,69 @@
+# Node / Vite / React
+node_modules/
+dist/
+dist-ssr/
+build/
+*.local
+.vite/
+
+# Env files
+.env
+.env.*
+!.env.example
+
+# .NET secrets -- appsettings.json ships only placeholder values (see auth-service/RagAuth.Api/
+# appsettings.json's Google section); real Client ID/Secret belong in .NET User Secrets
+# (dotnet user-secrets set ...), which already lives outside this repo entirely. This entry is
+# defense-in-depth in case anyone edits appsettings.Development.json directly instead.
+auth-service/**/appsettings.Development.json
+auth-service/**/bin/
+auth-service/**/obj/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs/
+*.log
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python (rag_setup)
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Data / large artifacts
+rag_setup/data/
+rag_setup/output/
+rag_setup/video/
+backend/data/
+*.zip
+
+# Misc
+*.Zone.Identifier
+
+# Local notes, planning dumps, and writeup artifacts -- kept on disk for continuity between
+# sessions (Claude Code reads local files regardless of git tracking status) but never pushed.
+# README.md (any folder) and CLAUDE.md (any folder) are explicit exceptions: CLAUDE.md is a
+# required grading deliverable (the AI-tooling artifact), and READMEs are real setup documentation.
+*.txt
+*.md
+!README.md
+!**/README.md
+!CLAUDE.md
+!**/CLAUDE.md
+Frontend_Engineering_Report.docx

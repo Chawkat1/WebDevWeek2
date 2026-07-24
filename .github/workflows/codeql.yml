@@ -1,0 +1,45 @@
+name: CodeQL SAST
+
+# Baseline note: GitHub's "new vs pre-existing" alert diffing (what makes the PR check reflect
+# only alerts introduced by that PR) requires a completed analysis on the base branch to diff
+# against. The `push` trigger below is what creates that baseline -- the very first run on `main`
+# establishes it; every PR opened afterwards is compared against the most recent one.
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    # Weekly re-scan of main so the baseline stays current even on weeks with no pushes (a query
+    # pack update alone can surface a new finding on unchanged code).
+    - cron: "17 3 * * 1"
+  workflow_dispatch: {} # lets you run this on-demand from the Actions tab to verify it works
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+jobs:
+  sast:
+    name: sast (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
