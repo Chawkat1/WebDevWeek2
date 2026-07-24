@@ -41,11 +41,16 @@ function remapCitations(content: string, sources: Source[] | undefined): string 
 
 /** Scrolls to and briefly flashes the matching SourcePanel card. Scoped via data-message-root
  * (see MessageBubble's return below) rather than a global id, so this works independently per
- * message even though citation numbers 1-5 repeat across every message in the chat. */
+ * message even though citation numbers 1-5 repeat across every message in the chat. SourcePanel
+ * is a collapsed-by-default <details> accordion, so a closed panel hides the card entirely
+ * (scrollIntoView on a display:none descendant is a no-op) -- force it open first, synchronously,
+ * before measuring/scrolling. */
 function handleCitationClick(event: MouseEvent<HTMLButtonElement>, index: string) {
   const root = event.currentTarget.closest("[data-message-root]");
   const card = root?.querySelector<HTMLElement>(`[data-source-index="${index}"]`);
   if (!card) return;
+  const panel = card.closest<HTMLDetailsElement>("details[data-sources-panel]");
+  if (panel) panel.open = true;
   card.scrollIntoView({ behavior: "smooth", block: "center" });
   card.classList.add("ring-2", "ring-primary", "bg-primary/10");
   window.setTimeout(() => {
@@ -264,7 +269,6 @@ export function MessageBubble({
           </ReactMarkdown>
           {displayedSources?.length ? (
             <div className="mt-3">
-              <div className="mb-1.5 text-xs font-medium text-muted-foreground">Sources</div>
               <SourcePanel sources={displayedSources} />
             </div>
           ) : null}
